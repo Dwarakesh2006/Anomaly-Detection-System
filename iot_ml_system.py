@@ -17,7 +17,7 @@ import pandas as pd
 from pathlib import Path
 
 import time
-from sklearn.model_selection import train_test_split, GridSearchCV, cross_val_score
+from sklearn.model_selection import train_test_split, GridSearchCV
 from sklearn.preprocessing import StandardScaler, LabelEncoder
 from sklearn.ensemble import RandomForestClassifier, IsolationForest
 from sklearn.metrics import (
@@ -296,12 +296,12 @@ def train_stage1_category_classifier(X_train, y_train, X_val, y_val):
     
     start_time = time.time()
     
-    # Define hyperparameter grid for tuning
+    # Define hyperparameter grid (lean for speed, covers sweet-spot ranges)
     param_grid = {
-        'n_estimators': [100, 200, 300],
-        'max_depth': [15, 20, 25, 30],
-        'min_samples_split': [2, 5, 10],
-        'min_samples_leaf': [1, 2, 4]
+        'n_estimators': [100, 200],
+        'max_depth': [20, 30],
+        'min_samples_split': [2, 5],
+        'min_samples_leaf': [1, 2]
     }
     
     base_model = RandomForestClassifier(
@@ -310,15 +310,15 @@ def train_stage1_category_classifier(X_train, y_train, X_val, y_val):
     )
     
     # GridSearchCV with 5-fold cross-validation
-    print("  🔍 Running GridSearchCV with 5-fold cross-validation...")
+    print("  🔍 Running GridSearchCV with 3-fold cross-validation...")
     print(f"     Parameter grid: {len(param_grid['n_estimators'])} x {len(param_grid['max_depth'])} x {len(param_grid['min_samples_split'])} x {len(param_grid['min_samples_leaf'])} = {len(param_grid['n_estimators']) * len(param_grid['max_depth']) * len(param_grid['min_samples_split']) * len(param_grid['min_samples_leaf'])} combinations")
-    print(f"     Total fits: {len(param_grid['n_estimators']) * len(param_grid['max_depth']) * len(param_grid['min_samples_split']) * len(param_grid['min_samples_leaf']) * 5} (combinations × 5 folds)")
-    print("     This may take a while...")
+    print(f"     Total fits: {len(param_grid['n_estimators']) * len(param_grid['max_depth']) * len(param_grid['min_samples_split']) * len(param_grid['min_samples_leaf']) * 3} (combinations × 3 folds)")
+    print("     This should be quick...")
     
     grid_search = GridSearchCV(
         estimator=base_model,
         param_grid=param_grid,
-        cv=5,
+        cv=3,
         scoring='f1_weighted',
         verbose=1,
         n_jobs=-1,
@@ -335,12 +335,12 @@ def train_stage1_category_classifier(X_train, y_train, X_val, y_val):
     print(f"  🏆 Best Parameters: {grid_search.best_params_}")
     print(f"  🏆 Best CV Score (F1): {grid_search.best_score_:.4f}")
     
-    # Cross-validation scores
-    print(f"\n  📊 5-Fold Cross-Validation Scores:")
-    cv_results = cross_val_score(model, X_train, y_train, cv=5, scoring='f1_weighted')
-    for fold_idx, score in enumerate(cv_results):
-        print(f"     Fold {fold_idx+1}: {score:.4f}")
-    print(f"     Mean: {cv_results.mean():.4f} ± {cv_results.std():.4f}")
+    # Cross-validation results (from GridSearchCV — no extra computation needed)
+    print(f"\n  📊 3-Fold Cross-Validation Results:")
+    best_idx = grid_search.best_index_
+    cv_mean = grid_search.cv_results_['mean_test_score'][best_idx]
+    cv_std = grid_search.cv_results_['std_test_score'][best_idx]
+    print(f"     Best CV F1: {cv_mean:.4f} ± {cv_std:.4f}")
     
     # Validation performance
     y_val_pred = model.predict(X_val)
@@ -362,12 +362,12 @@ def train_stage2_device_identifier(X_train, y_train, X_val, y_val):
     
     start_time = time.time()
     
-    # Define hyperparameter grid (larger for finer device-level classification)
+    # Define hyperparameter grid (lean for speed, still captures best ranges)
     param_grid = {
-        'n_estimators': [150, 300, 500],
-        'max_depth': [20, 25, 30, None],
-        'min_samples_split': [2, 3, 5],
-        'min_samples_leaf': [1, 2, 3]
+        'n_estimators': [200, 400],
+        'max_depth': [25, None],
+        'min_samples_split': [2, 5],
+        'min_samples_leaf': [1, 2]
     }
     
     base_model = RandomForestClassifier(
@@ -376,15 +376,15 @@ def train_stage2_device_identifier(X_train, y_train, X_val, y_val):
     )
     
     # GridSearchCV with 5-fold cross-validation
-    print("  🔍 Running GridSearchCV with 5-fold cross-validation...")
+    print("  🔍 Running GridSearchCV with 3-fold cross-validation...")
     print(f"     Parameter grid: {len(param_grid['n_estimators'])} x {len(param_grid['max_depth'])} x {len(param_grid['min_samples_split'])} x {len(param_grid['min_samples_leaf'])} = {len(param_grid['n_estimators']) * len(param_grid['max_depth']) * len(param_grid['min_samples_split']) * len(param_grid['min_samples_leaf'])} combinations")
-    print(f"     Total fits: {len(param_grid['n_estimators']) * len(param_grid['max_depth']) * len(param_grid['min_samples_split']) * len(param_grid['min_samples_leaf']) * 5} (combinations × 5 folds)")
-    print("     This may take a while...")
+    print(f"     Total fits: {len(param_grid['n_estimators']) * len(param_grid['max_depth']) * len(param_grid['min_samples_split']) * len(param_grid['min_samples_leaf']) * 3} (combinations × 3 folds)")
+    print("     This should be quick...")
     
     grid_search = GridSearchCV(
         estimator=base_model,
         param_grid=param_grid,
-        cv=5,
+        cv=3,
         scoring='f1_weighted',
         verbose=1,
         n_jobs=-1,
@@ -401,12 +401,12 @@ def train_stage2_device_identifier(X_train, y_train, X_val, y_val):
     print(f"  🏆 Best Parameters: {grid_search.best_params_}")
     print(f"  🏆 Best CV Score (F1): {grid_search.best_score_:.4f}")
     
-    # Cross-validation scores
-    print(f"\n  📊 5-Fold Cross-Validation Scores:")
-    cv_results = cross_val_score(model, X_train, y_train, cv=5, scoring='f1_weighted')
-    for fold_idx, score in enumerate(cv_results):
-        print(f"     Fold {fold_idx+1}: {score:.4f}")
-    print(f"     Mean: {cv_results.mean():.4f} ± {cv_results.std():.4f}")
+    # Cross-validation results (from GridSearchCV — no extra computation needed)
+    print(f"\n  📊 3-Fold Cross-Validation Results:")
+    best_idx = grid_search.best_index_
+    cv_mean = grid_search.cv_results_['mean_test_score'][best_idx]
+    cv_std = grid_search.cv_results_['std_test_score'][best_idx]
+    print(f"     Best CV F1: {cv_mean:.4f} ± {cv_std:.4f}")
     
     # Validation performance
     y_val_pred = model.predict(X_val)
@@ -420,91 +420,81 @@ def train_stage2_device_identifier(X_train, y_train, X_val, y_val):
     return model
 
 
-def train_stage3_anomaly_detector(X_train):
-    """Train Stage 3: Anomaly Detection using Isolation Forest with multiple contamination levels."""
+def train_stage3_anomaly_detector(X_train, y_cat_train, category_encoder):
+    """Train Stage 3: Per-Category Anomaly Detection using Isolation Forest.
+    
+    Trains a SEPARATE Isolation Forest for each device category (camera, audio,
+    home_automation). Each model only sees its own category's traffic, so it
+    learns what 'normal' means for that specific device type.
+    """
     print("\n" + "="*60)
-    print("🔹 STAGE 3: Anomaly Detection")
+    print("🔹 STAGE 3: Per-Category Anomaly Detection")
     print("="*60)
     
     start_time = time.time()
     
-    # Try multiple contamination levels and estimator counts
-    contamination_values = [0.05, 0.1, 0.15, 0.2]
-    n_estimator_values = [100, 200, 300]
+    categories = category_encoder.classes_
+    contamination_values = [0.05, 0.1, 0.15]
+    n_estimator_values = [100, 200]
     
-    print("  🔍 Evaluating multiple Isolation Forest configurations...")
-    print(f"     Contamination levels: {contamination_values}")
-    print(f"     Estimator counts: {n_estimator_values}")
-    print(f"     Total configurations: {len(contamination_values) * len(n_estimator_values)}")
+    print(f"  📌 Training separate models for {len(categories)} categories: {list(categories)}")
+    print(f"     Configs per category: {len(contamination_values) * len(n_estimator_values)}")
     
-    best_model = None
-    best_score = float('-inf')
-    best_params = {}
-    results = []
+    category_models = {}
     
-    for n_est in n_estimator_values:
-        for contam in contamination_values:
-            model = IsolationForest(
-                n_estimators=n_est,
-                contamination=contam,
-                max_samples='auto',
-                random_state=42,
-                n_jobs=-1
-            )
-            
-            print(f"\n  Training: n_estimators={n_est}, contamination={contam}...")
-            model.fit(X_train)
-            
-            # Evaluate using anomaly scores
-            scores = model.decision_function(X_train)
-            predictions = model.predict(X_train)
-            anomaly_count = (predictions == -1).sum()
-            normal_count = (predictions == 1).sum()
-            anomaly_pct = anomaly_count / len(predictions) * 100
-            
-            # Use mean anomaly score as quality metric (higher = more confident separations)
-            mean_score = scores.mean()
-            score_std = scores.std()
-            
-            results.append({
-                'n_estimators': n_est,
-                'contamination': contam,
-                'anomaly_pct': anomaly_pct,
-                'mean_score': mean_score,
-                'score_std': score_std
-            })
-            
-            print(f"     Normal: {normal_count} ({100-anomaly_pct:.1f}%) | Anomaly: {anomaly_count} ({anomaly_pct:.1f}%)")
-            print(f"     Score mean={mean_score:.4f}, std={score_std:.4f}")
-            
-            # Select model with highest score standard deviation (best separation)
-            if score_std > best_score:
-                best_score = score_std
-                best_model = model
-                best_params = {'n_estimators': n_est, 'contamination': contam}
+    for cat_idx, cat_name in enumerate(categories):
+        print(f"\n  {'─'*50}")
+        print(f"  📌 Category: {cat_name.upper()}")
+        print(f"  {'─'*50}")
+        
+        # Filter training data for this category only
+        cat_mask = (y_cat_train == cat_idx)
+        X_cat = X_train[cat_mask]
+        print(f"     Training samples for {cat_name}: {len(X_cat)}")
+        
+        best_model = None
+        best_score = float('-inf')
+        best_params = {}
+        
+        for n_est in n_estimator_values:
+            for contam in contamination_values:
+                model = IsolationForest(
+                    n_estimators=n_est,
+                    contamination=contam,
+                    max_samples='auto',
+                    random_state=42,
+                    n_jobs=-1
+                )
+                model.fit(X_cat)
+                
+                scores = model.decision_function(X_cat)
+                predictions = model.predict(X_cat)
+                anomaly_pct = (predictions == -1).sum() / len(predictions) * 100
+                score_std = scores.std()
+                
+                # Select model with highest score std (best separation)
+                if score_std > best_score:
+                    best_score = score_std
+                    best_model = model
+                    best_params = {'n_estimators': n_est, 'contamination': contam}
+        
+        category_models[cat_name] = best_model
+        
+        # Report best model stats
+        train_preds = best_model.predict(X_cat)
+        train_scores = best_model.decision_function(X_cat)
+        anomaly_count = (train_preds == -1).sum()
+        normal_count = (train_preds == 1).sum()
+        
+        print(f"     🏆 Best Config: {best_params}")
+        print(f"     Normal: {normal_count} ({normal_count/len(train_preds)*100:.1f}%) | Anomaly: {anomaly_count} ({anomaly_count/len(train_preds)*100:.1f}%)")
+        print(f"     Score std: {train_scores.std():.4f}")
     
     elapsed = time.time() - start_time
-    print(f"\n  ⏱️ Training time: {elapsed/60:.1f} minutes")
-    print(f"  🏆 Best Configuration: {best_params}")
+    print(f"\n  ⏱️ Total Stage 3 training time: {elapsed/60:.1f} minutes")
+    print(f"  ✅ Trained {len(category_models)} category-specific anomaly models")
     
-    # Final analysis with best model
-    train_predictions = best_model.predict(X_train)
-    anomaly_count = (train_predictions == -1).sum()
-    normal_count = (train_predictions == 1).sum()
-    
-    print(f"\n  📊 Best Model - Training Data Analysis:")
-    print(f"     Normal samples:  {normal_count} ({normal_count/len(train_predictions)*100:.1f}%)")
-    print(f"     Anomaly samples: {anomaly_count} ({anomaly_count/len(train_predictions)*100:.1f}%)")
-    
-    # Summary table of all configurations
-    print(f"\n  📋 All Configuration Results:")
-    print(f"     {'n_est':>6} {'contam':>8} {'anomaly%':>10} {'mean_score':>12} {'score_std':>12}")
-    print(f"     {'─'*6} {'─'*8} {'─'*10} {'─'*12} {'─'*12}")
-    for r in results:
-        marker = ' ◀ BEST' if r['n_estimators'] == best_params['n_estimators'] and r['contamination'] == best_params['contamination'] else ''
-        print(f"     {r['n_estimators']:>6} {r['contamination']:>8.2f} {r['anomaly_pct']:>9.1f}% {r['mean_score']:>12.4f} {r['score_std']:>12.4f}{marker}")
-    
-    return best_model
+    return category_models
 
 
 # =============================================================================
@@ -540,25 +530,37 @@ def evaluate_model(model, X_test, y_test, encoder, stage_name):
     return {'accuracy': accuracy, 'precision': precision, 'recall': recall, 'f1': f1}
 
 
-def evaluate_anomaly_detector(model, X_test):
-    """Evaluate anomaly detector on test set."""
-    print(f"\n📈 Stage 3 (Anomaly Detection) - Test Set Evaluation:")
+def evaluate_anomaly_detector(category_models, X_test, y_cat_test, category_encoder):
+    """Evaluate per-category anomaly detectors on test set."""
+    print(f"\n📈 Stage 3 (Per-Category Anomaly Detection) - Test Set Evaluation:")
     
-    predictions = model.predict(X_test)
-    scores = model.decision_function(X_test)
+    categories = category_encoder.classes_
+    total_normal = 0
+    total_anomaly = 0
     
-    anomaly_count = (predictions == -1).sum()
-    normal_count = (predictions == 1).sum()
+    for cat_idx, cat_name in enumerate(categories):
+        cat_mask = (y_cat_test == cat_idx)
+        if cat_mask.sum() == 0:
+            continue
+        
+        X_cat = X_test[cat_mask]
+        model = category_models[cat_name]
+        
+        predictions = model.predict(X_cat)
+        scores = model.decision_function(X_cat)
+        
+        anomaly_count = (predictions == -1).sum()
+        normal_count = (predictions == 1).sum()
+        total_normal += normal_count
+        total_anomaly += anomaly_count
+        
+        print(f"\n   {cat_name}:")
+        print(f"     Samples: {len(X_cat)}")
+        print(f"     Normal: {normal_count} ({normal_count/len(predictions)*100:.1f}%) | Anomaly: {anomaly_count} ({anomaly_count/len(predictions)*100:.1f}%)")
+        print(f"     Score mean={np.mean(scores):.4f}, std={np.std(scores):.4f}")
     
-    print(f"   Normal samples:  {normal_count} ({normal_count/len(predictions)*100:.1f}%)")
-    print(f"   Anomaly samples: {anomaly_count} ({anomaly_count/len(predictions)*100:.1f}%)")
-    print(f"\n   Anomaly Score Statistics:")
-    print(f"     Mean:   {np.mean(scores):.4f}")
-    print(f"     Std:    {np.std(scores):.4f}")
-    print(f"     Min:    {np.min(scores):.4f}")
-    print(f"     Max:    {np.max(scores):.4f}")
-    
-    return {'anomaly_count': anomaly_count, 'normal_count': normal_count}
+    print(f"\n   Overall: Normal={total_normal}, Anomaly={total_anomaly}")
+    return {'anomaly_count': total_anomaly, 'normal_count': total_normal}
 
 
 # =============================================================================
@@ -604,8 +606,15 @@ class IoTPredictor:
         self.device_encoder = self.models['device_encoder']
         self.stage1_model = self.models['stage1_model']
         self.stage2_model = self.models['stage2_model']
-        self.stage3_model = self.models['stage3_model']
         self.feature_list = self.models['feature_list']
+        
+        # Support both per-category models (new) and single global model (old)
+        if 'stage3_models' in self.models:
+            self.stage3_models = self.models['stage3_models']  # dict: category_name → model
+            self.per_category = True
+        else:
+            self.stage3_model = self.models['stage3_model']
+            self.per_category = False
     
     def predict(self, features):
         """
@@ -634,12 +643,23 @@ class IoTPredictor:
         device_encoded = self.stage2_model.predict(features_scaled)
         device = self.device_encoder.inverse_transform(device_encoded)
         
-        # Stage 3: Anomaly detection
-        anomaly_pred = self.stage3_model.predict(features_scaled)
-        anomaly_status = ['Genuine' if p == 1 else 'Anomaly' for p in anomaly_pred]
-        
-        # Anomaly scores
-        anomaly_scores = self.stage3_model.decision_function(features_scaled)
+        # Stage 3: Per-category anomaly detection
+        if self.per_category:
+            anomaly_status = []
+            anomaly_scores = []
+            for i, cat in enumerate(category):
+                sample = features_scaled[i:i+1]
+                model = self.stage3_models.get(cat, list(self.stage3_models.values())[0])
+                pred = model.predict(sample)[0]
+                score = model.decision_function(sample)[0]
+                anomaly_status.append('Genuine' if pred == 1 else 'Anomaly')
+                anomaly_scores.append(score)
+            anomaly_scores = np.array(anomaly_scores)
+        else:
+            # Fallback: single global model (backward compatibility)
+            anomaly_pred = self.stage3_model.predict(features_scaled)
+            anomaly_status = ['Genuine' if p == 1 else 'Anomaly' for p in anomaly_pred]
+            anomaly_scores = self.stage3_model.decision_function(features_scaled)
         
         return {
             'category': category,
@@ -706,8 +726,12 @@ def main():
         data_splits['X_val'], data_splits['y_dev_val']
     )
     
-    # Step 9: Train Stage 3
-    stage3_model = train_stage3_anomaly_detector(data_splits['X_train'])
+    # Step 9: Train Stage 3 (per-category anomaly models)
+    stage3_models = train_stage3_anomaly_detector(
+        data_splits['X_train'],
+        data_splits['y_cat_train'],
+        data_splits['category_encoder']
+    )
     
     # Step 10: Evaluate on test set
     print("\n" + "="*60)
@@ -730,13 +754,18 @@ def main():
         "Stage 2 (Device Identification)"
     )
     
-    evaluate_anomaly_detector(stage3_model, data_splits['X_test'])
+    evaluate_anomaly_detector(
+        stage3_models,
+        data_splits['X_test'],
+        data_splits['y_cat_test'],
+        data_splits['category_encoder']
+    )
     
     # Step 11: Save models
     models_to_save = {
         'stage1_model': stage1_model,
         'stage2_model': stage2_model,
-        'stage3_model': stage3_model,
+        'stage3_models': stage3_models,
         'scaler': data_splits['scaler'],
         'category_encoder': data_splits['category_encoder'],
         'device_encoder': data_splits['device_encoder'],

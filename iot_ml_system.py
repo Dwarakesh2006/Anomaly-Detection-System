@@ -20,6 +20,7 @@ import time
 from sklearn.model_selection import train_test_split, GridSearchCV
 from sklearn.preprocessing import StandardScaler, LabelEncoder
 from sklearn.ensemble import RandomForestClassifier, IsolationForest
+from sklearn.neighbors import NearestNeighbors
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
     classification_report, confusion_matrix
@@ -32,10 +33,10 @@ warnings.filterwarnings('ignore')
 # =============================================================================
 
 # Define paths
-BASE_DIR = Path(r"c:\Users\HP\OneDrive\Documents\minorproject")
+BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 MODEL_DIR = BASE_DIR / "models"
-ARCHIVE_PATH = Path(r"c:\Users\HP\Downloads\CSV files.tar.gz")
+ARCHIVE_PATH = Path(r"C:\Users\DWARKESH\Downloads\minorproject\data\CSV files.tar.gz")  # Update this path to your dataset archive
 
 # Feature columns (behavioral numeric features only)
 FEATURE_COLUMNS = [
@@ -421,25 +422,17 @@ def train_stage2_device_identifier(X_train, y_train, X_val, y_val):
 
 
 def train_stage3_anomaly_detector(X_train, y_cat_train, category_encoder):
-    """Train Stage 3: Per-Category Anomaly Detection using Isolation Forest.
+    """Train Stage 3: Per-Category Anomaly Detection using KNN Distance.
     
-    Trains a SEPARATE Isolation Forest for each device category (camera, audio,
-    home_automation). Each model only sees its own category's traffic, so it
-    learns what 'normal' means for that specific device type.
+    Trains a SEPARATE NearestNeighbors model for each device category.
     """
     print("\n" + "="*60)
-    print("🔹 STAGE 3: Per-Category Anomaly Detection")
+    print("🔹 STAGE 3: Per-Category Anomaly Detection (KNN Distance)")
     print("="*60)
     
     start_time = time.time()
     
     categories = category_encoder.classes_
-    contamination_values = [0.05, 0.1, 0.15]
-    n_estimator_values = [100, 200]
-    
-    print(f"  📌 Training separate models for {len(categories)} categories: {list(categories)}")
-    print(f"     Configs per category: {len(contamination_values) * len(n_estimator_values)}")
-    
     category_models = {}
     
     for cat_idx, cat_name in enumerate(categories):
@@ -452,43 +445,25 @@ def train_stage3_anomaly_detector(X_train, y_cat_train, category_encoder):
         X_cat = X_train[cat_mask]
         print(f"     Training samples for {cat_name}: {len(X_cat)}")
         
-        best_model = None
-        best_score = float('-inf')
-        best_params = {}
+        if len(X_cat) < 10:
+            print("     ⚠️ Too few samples. Skipping.")
+            continue
+            
+        knn = NearestNeighbors(n_neighbors=5, algorithm='auto', metric='minkowski')
+        knn.fit(X_cat)
         
-        for n_est in n_estimator_values:
-            for contam in contamination_values:
-                model = IsolationForest(
-                    n_estimators=n_est,
-                    contamination=contam,
-                    max_samples='auto',
-                    random_state=42,
-                    n_jobs=-1
-                )
-                model.fit(X_cat)
-                
-                scores = model.decision_function(X_cat)
-                predictions = model.predict(X_cat)
-                anomaly_pct = (predictions == -1).sum() / len(predictions) * 100
-                score_std = scores.std()
-                
-                # Select model with highest score std (best separation)
-                if score_std > best_score:
-                    best_score = score_std
-                    best_model = model
-                    best_params = {'n_estimators': n_est, 'contamination': contam}
+        distances, _ = knn.kneighbors(X_cat)
+        avg_distances = distances.mean(axis=1)
         
-        category_models[cat_name] = best_model
+        # Threshold at 95th percentile of normal distances
+        threshold = np.percentile(avg_distances, 95)
         
-        # Report best model stats
-        train_preds = best_model.predict(X_cat)
-        train_scores = best_model.decision_function(X_cat)
-        anomaly_count = (train_preds == -1).sum()
-        normal_count = (train_preds == 1).sum()
+        category_models[cat_name] = {
+            'model': knn,
+            'threshold': threshold
+        }
         
-        print(f"     🏆 Best Config: {best_params}")
-        print(f"     Normal: {normal_count} ({normal_count/len(train_preds)*100:.1f}%) | Anomaly: {anomaly_count} ({anomaly_count/len(train_preds)*100:.1f}%)")
-        print(f"     Score std: {train_scores.std():.4f}")
+        print(f"     ✅ KNN Trained (K=5). Threshold (95th percentile): {threshold:.4f}")
     
     elapsed = time.time() - start_time
     print(f"\n  ⏱️ Total Stage 3 training time: {elapsed/60:.1f} minutes")
@@ -546,8 +521,13 @@ def evaluate_anomaly_detector(category_models, X_test, y_cat_test, category_enco
         X_cat = X_test[cat_mask]
         model = category_models[cat_name]
         
-        predictions = model.predict(X_cat)
-        scores = model.decision_function(X_cat)
+        knn = model['model']
+        threshold = model['threshold']
+        distances, _ = knn.kneighbors(X_cat)
+        avg_distances = distances.mean(axis=1)
+        
+        predictions = np.where(avg_distances > threshold, -1, 1)
+        scores = threshold - avg_distances
         
         anomaly_count = (predictions == -1).sum()
         normal_count = (predictions == 1).sum()
@@ -650,8 +630,16 @@ class IoTPredictor:
             for i, cat in enumerate(category):
                 sample = features_scaled[i:i+1]
                 model = self.stage3_models.get(cat, list(self.stage3_models.values())[0])
-                pred = model.predict(sample)[0]
-                score = model.decision_function(sample)[0]
+                if isinstance(model, dict):
+                    knn = model['model']
+                    threshold = model['threshold']
+                    distances, _ = knn.kneighbors(sample)
+                    avg_distance = distances.mean(axis=1)[0]
+                    pred = -1 if avg_distance > threshold else 1
+                    score = threshold - avg_distance
+                else:
+                    pred = model.predict(sample)[0]
+                    score = model.decision_function(sample)[0]
                 anomaly_status.append('Genuine' if pred == 1 else 'Anomaly')
                 anomaly_scores.append(score)
             anomaly_scores = np.array(anomaly_scores)

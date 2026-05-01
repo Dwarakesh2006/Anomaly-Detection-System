@@ -32,7 +32,7 @@ warnings.filterwarnings('ignore')
 # CONFIGURATION
 # =============================================================================
 
-BASE_DIR = Path(r"c:\Users\HP\OneDrive\Documents\minorproject")
+BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 MODEL_DIR = BASE_DIR / "models"
 
@@ -197,56 +197,56 @@ def inject_anomalies(X_real, feature_list, device_labels):
         'DDoS_Flood': {
             'description': 'Massive traffic volume, tiny inter-arrival times',
             'perturbations': {
-                'cnt': (50, 200),
-                'total_length': (50, 150),
+                'cnt': (1000, 5000),
+                'total_length': (500, 2000),
                 'pck_size': (2, 5),
                 'ethernet_frame_size': (2, 5),
-                'Traffic_Intensity': (100, 500),
+                'Traffic_Intensity': (1000, 5000),
             },
             'absolute_values': {
-                'inter_arrival_time': (0.0001, 0.001),
+                'inter_arrival_time': (0.00001, 0.0001),
             }
         },
         'Port_Scan': {
             'description': 'Many destinations, small packets, high connection count',
             'perturbations': {
-                'L3_ip_dst_count': (20, 100),
-                'cnt': (10, 50),
-                'pck_size': (0.1, 0.3),
-                'Protocol_Score': (5, 20),
+                'L3_ip_dst_count': (500, 2000),
+                'cnt': (100, 500),
+                'pck_size': (0.05, 0.1),
+                'Protocol_Score': (20, 100),
             },
             'absolute_values': {}
         },
         'Data_Exfiltration': {
             'description': 'Huge outbound data, few connections, HTTPS heavy',
             'perturbations': {
-                'total_length': (100, 500),
-                'L7_https': (10, 50),
-                'cnt': (0.1, 0.5),
-                'L3_ip_dst_count': (0.2, 0.5),
-                'Traffic_Intensity': (200, 1000),
+                'total_length': (5000, 20000),
+                'L7_https': (100, 500),
+                'cnt': (0.01, 0.05),
+                'L3_ip_dst_count': (0.05, 0.1),
+                'Traffic_Intensity': (2000, 10000),
             },
             'absolute_values': {}
         },
         'DNS_Tunneling': {
             'description': 'Extremely high DNS queries — data hidden in DNS',
             'perturbations': {
-                'DNS_count': (50, 200),
+                'DNS_count': (1000, 5000),
                 'pck_size': (1.5, 3),
-                'Network_Interaction': (30, 100),
-                'L4_udp': (10, 50),
+                'Network_Interaction': (500, 2000),
+                'L4_udp': (100, 500),
             },
             'absolute_values': {}
         },
         'ARP_Spoofing': {
             'description': 'Massive ARP requests for network poisoning',
             'perturbations': {
-                'ARP_count': (50, 300),
-                'Network_Interaction': (20, 100),
-                'cnt': (5, 20),
+                'ARP_count': (1000, 5000),
+                'Network_Interaction': (500, 2000),
+                'cnt': (50, 200),
             },
             'absolute_values': {
-                'inter_arrival_time': (0.001, 0.01),
+                'inter_arrival_time': (0.0001, 0.001),
             }
         },
     }
@@ -333,17 +333,32 @@ def evaluate_anomaly_detection(models, X_real, X_anomaly,
         scores_real = np.zeros(len(X_real))
         for i, cat_name in enumerate(category_labels):
              model = stage3_models.get(cat_name, list(stage3_models.values())[0])
-             pred_real[i] = model.predict(X_real_scaled[i:i+1])[0]
-             scores_real[i] = model.decision_function(X_real_scaled[i:i+1])[0]
+             if isinstance(model, dict):
+                 knn = model['model']
+                 threshold = model['threshold']
+                 distances, _ = knn.kneighbors(X_real_scaled[i:i+1])
+                 avg_distance = distances.mean(axis=1)[0]
+                 pred_real[i] = -1 if avg_distance > threshold else 1
+                 scores_real[i] = threshold - avg_distance
+             else:
+                 pred_real[i] = model.predict(X_real_scaled[i:i+1])[0]
+                 scores_real[i] = model.decision_function(X_real_scaled[i:i+1])[0]
 
         pred_anomaly = np.zeros(len(X_anomaly))
         scores_anomaly = np.zeros(len(X_anomaly))
-        # We need to determine the category for each anomaly based on its source device
         anomaly_categories = [CATEGORY_MAPPING[dev] for dev in anomaly_source_devices]
         for i, cat_name in enumerate(anomaly_categories):
              model = stage3_models.get(cat_name, list(stage3_models.values())[0])
-             pred_anomaly[i] = model.predict(X_anomaly_scaled[i:i+1])[0]
-             scores_anomaly[i] = model.decision_function(X_anomaly_scaled[i:i+1])[0]
+             if isinstance(model, dict):
+                 knn = model['model']
+                 threshold = model['threshold']
+                 distances, _ = knn.kneighbors(X_anomaly_scaled[i:i+1])
+                 avg_distance = distances.mean(axis=1)[0]
+                 pred_anomaly[i] = -1 if avg_distance > threshold else 1
+                 scores_anomaly[i] = threshold - avg_distance
+             else:
+                 pred_anomaly[i] = model.predict(X_anomaly_scaled[i:i+1])[0]
+                 scores_anomaly[i] = model.decision_function(X_anomaly_scaled[i:i+1])[0]
     else:
         # Backward compatibility
         pred_real = iso_forest.predict(X_real_scaled)

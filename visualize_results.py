@@ -22,7 +22,7 @@ from evaluate_anomaly import (
     CATEGORY_MAPPING
 )
 
-BASE_DIR = Path(r"c:\Users\HP\OneDrive\Documents\minorproject")
+BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "plots"
 OUTPUT_DIR.mkdir(exist_ok=True)
 
@@ -40,16 +40,32 @@ def get_predictions(models, X_real, X_anomaly, category_labels, anomaly_source_d
         pred_real = np.zeros(len(X_real))
         for i, cat in enumerate(category_labels):
             model = stage3_models.get(cat, list(stage3_models.values())[0])
-            pred_real[i] = model.predict(X_real_scaled[i:i+1])[0]
-            scores_real[i] = model.decision_function(X_real_scaled[i:i+1])[0]
+            if isinstance(model, dict):
+                knn = model['model']
+                threshold = model['threshold']
+                distances, _ = knn.kneighbors(X_real_scaled[i:i+1])
+                avg_distance = distances.mean(axis=1)[0]
+                pred_real[i] = -1 if avg_distance > threshold else 1
+                scores_real[i] = threshold - avg_distance
+            else:
+                pred_real[i] = model.predict(X_real_scaled[i:i+1])[0]
+                scores_real[i] = model.decision_function(X_real_scaled[i:i+1])[0]
 
         anomaly_cats = [CATEGORY_MAPPING[d] for d in anomaly_source_devices]
         scores_anomaly = np.zeros(len(X_anomaly))
         pred_anomaly = np.zeros(len(X_anomaly))
         for i, cat in enumerate(anomaly_cats):
             model = stage3_models.get(cat, list(stage3_models.values())[0])
-            pred_anomaly[i] = model.predict(X_anomaly_scaled[i:i+1])[0]
-            scores_anomaly[i] = model.decision_function(X_anomaly_scaled[i:i+1])[0]
+            if isinstance(model, dict):
+                knn = model['model']
+                threshold = model['threshold']
+                distances, _ = knn.kneighbors(X_anomaly_scaled[i:i+1])
+                avg_distance = distances.mean(axis=1)[0]
+                pred_anomaly[i] = -1 if avg_distance > threshold else 1
+                scores_anomaly[i] = threshold - avg_distance
+            else:
+                pred_anomaly[i] = model.predict(X_anomaly_scaled[i:i+1])[0]
+                scores_anomaly[i] = model.decision_function(X_anomaly_scaled[i:i+1])[0]
     else:
         iso = models['stage3_model']
         pred_real = iso.predict(X_real_scaled)
@@ -120,28 +136,37 @@ def plot_score_distribution(scores_real, scores_anomaly):
     """Score distribution histogram — shows separation between normal and anomaly."""
     print("   Generating score distribution plot...")
 
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig, axes = plt.subplots(1, 2, figsize=(16, 6))
 
-    ax.hist(scores_real, bins=50, alpha=0.6, color='#2196F3',
-            label=f'Normal (n={len(scores_real)})', density=True, edgecolor='white')
-    ax.hist(scores_anomaly, bins=50, alpha=0.6, color='#F44336',
-            label=f'Anomaly (n={len(scores_anomaly)})', density=True, edgecolor='white')
-
-    ax.axvline(x=0, color='black', linestyle='--', linewidth=2,
-               label='Decision Threshold (score=0)')
-
+    # Left: Anomaly scores (negative values)
+    ax = axes[0]
+    ax.hist(scores_anomaly, bins=50, alpha=0.7, color='#F44336', edgecolor='white')
+    ax.axvline(x=0, color='black', linestyle='--', linewidth=2, label='Decision Threshold (score=0)')
     ax.set_xlabel('Anomaly Score (decision_function)', fontsize=12)
-    ax.set_ylabel('Density', fontsize=12)
-    ax.set_title('Anomaly Score Distribution — Normal vs Injected Anomalies',
-                 fontsize=14, fontweight='bold')
+    ax.set_ylabel('Frequency', fontsize=12)
+    ax.set_title(f'Anomaly Scores Distribution (n={len(scores_anomaly)})', fontsize=13, fontweight='bold')
     ax.legend(fontsize=11)
     ax.grid(True, alpha=0.3)
-
-    # Add annotation
-    gap = np.mean(scores_real) - np.mean(scores_anomaly)
-    ax.text(0.02, 0.95, f'Score Gap: {gap:+.4f}\nNormal mean: {np.mean(scores_real):+.4f}\nAnomaly mean: {np.mean(scores_anomaly):+.4f}',
+    ax.text(0.02, 0.95, f'Mean: {np.mean(scores_anomaly):+.2f}\nStd: {np.std(scores_anomaly):.2f}',
             transform=ax.transAxes, fontsize=10, verticalalignment='top',
-            bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
+            bbox=dict(boxstyle='round', facecolor='#FFB6C1', alpha=0.7))
+
+    # Right: Normal scores (positive values)
+    ax = axes[1]
+    ax.hist(scores_real, bins=50, alpha=0.7, color='#2196F3', edgecolor='white')
+    ax.axvline(x=0, color='black', linestyle='--', linewidth=2, label='Decision Threshold (score=0)')
+    ax.set_xlabel('Normal Score (decision_function)', fontsize=12)
+    ax.set_ylabel('Frequency', fontsize=12)
+    ax.set_title(f'Normal Scores Distribution (n={len(scores_real)})', fontsize=13, fontweight='bold')
+    ax.legend(fontsize=11)
+    ax.grid(True, alpha=0.3)
+    ax.text(0.02, 0.95, f'Mean: {np.mean(scores_real):+.4f}\nStd: {np.std(scores_real):.4f}',
+            transform=ax.transAxes, fontsize=10, verticalalignment='top',
+            bbox=dict(boxstyle='round', facecolor='#ADD8E6', alpha=0.7))
+
+    gap = np.mean(scores_real) - np.mean(scores_anomaly)
+    fig.suptitle(f'Anomaly Score Distribution — Normal vs Injected Anomalies\nScore Gap: {gap:+.2f}',
+                 fontsize=14, fontweight='bold', y=1.00)
 
     plt.tight_layout()
     plt.savefig(OUTPUT_DIR / 'score_distribution.png', dpi=150, bbox_inches='tight')
